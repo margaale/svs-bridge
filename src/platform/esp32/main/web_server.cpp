@@ -485,6 +485,15 @@ static esp_err_t ota_apply(size_t total, const std::function<int(uint8_t *, size
                 err_msg = "Image is for a different chip";
                 return ESP_FAIL;
             }
+#if CONFIG_ESPTOOLPY_FLASHSIZE_4MB
+            constexpr auto flash_size = ESP_IMAGE_FLASH_SIZE_4MB;
+#else
+            constexpr auto flash_size = ESP_IMAGE_FLASH_SIZE_16MB;
+#endif
+            if (img->spi_size != flash_size) {
+                err_msg = "Image is for a different flash size";
+                return ESP_FAIL;
+            }
             const esp_app_desc_t *running = esp_app_get_description();
             if (strncmp(desc->project_name, running->project_name, sizeof(desc->project_name)) != 0) {
                 err_msg = "Image is not an svs_bridge firmware";
