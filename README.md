@@ -67,14 +67,17 @@ The bridge is a USB host on the ESP32-S3's native USB port and talks to the SVS'
 
 - **An SVS.** Reading and saving its settings needs SVS firmware 1.20 or newer; Previous, Next
   and Go need 1.12, and Seek and attract mode need 1.14. The bridge can update the SVS for you.
-- **An ESP32-S3 N16R8 board** (16 MB flash, 8 MB PSRAM) with two USB ports, usually labelled
-  `COM` (USB-to-UART) and `USB` (native USB), and a `USB-OTG` solder jumper.
-- **A 5 V / 3 A power supply** for the board's `5V` pin.
-- **A USB-C cable** from the board's `USB` port to the SVS.
+- **An ESP32-S3 N16R8 board** (16 MB flash, 8 MB octal PSRAM) with two USB ports, usually
+  labelled `COM` and `USB`, and a `USB-OTG` solder jumper, or an **ESP32-S3 SuperMini** with
+  **4 MB flash and 2 MB quad PSRAM** (ESP32-S3FH4R2). Check the specifications of your
+  SuperMini variant before selecting the firmware.
+- **A USB data connection and a 5 V supply** for the SVS; see the wiring requirements below.
 - Optional: [Home Assistant](https://www.home-assistant.io/), and a
   [Cruller](https://github.com/margaale/Cruller) on a RetroTINK 4K.
 
 ## Hardware setup
+
+### N16R8 board
 
 | Board port | Connects to |
 |---|---|
@@ -87,15 +90,27 @@ The bridge is a USB host on the ESP32-S3's native USB port and talks to the SVS'
 > the SVS. Do **not** bridge `IN-OUT`: its diode keeps the supply from back-feeding the PC on
 > the `COM` port.
 
+### SuperMini
+
+Use the native USB-C port to flash from your computer. The bridge uses that same port as a
+USB host at runtime, and logging is on UART0. Test WiFi setup with the SuperMini connected
+to your computer before attaching the SVS.
+
+The jumper wiring above applies to the N16R8 board. For the SuperMini, use a USB host
+connection with a verified 5 V VBUS supply rated for at least 1.5 A to the SVS. Board
+revisions differ in how they route VBUS. Check the board's wiring before connecting the
+switch; the SuperMini's USB-C port may only accept power.
+
 ## Installation
 
 ### 1. Flash the bridge
 
 You only do this once over a cable. Later updates happen over the air.
 
-1. Download `svs-bridge-<version>-esp32s3_n16r8-svs_bridge-factory.bin` from the
-   [latest release](https://github.com/margaale/svs-bridge/releases/latest).
-2. Connect the board's `COM` port to your computer.
+1. Download `svs-bridge-<version>-<board>-svs_bridge-factory.bin` from the
+   [latest release](https://github.com/margaale/svs-bridge/releases/latest). Choose
+   `esp32s3_n16r8` or `esp32s3_supermini` for your board.
+2. Connect the N16R8 board's `COM` port or the SuperMini's native USB-C port to your computer.
 3. Flash it at offset `0x0`, either from the browser with Espressif's
    [ESP Tool](https://espressif.github.io/esptool-js/) (Chrome or Edge) or with
    [esptool](https://github.com/espressif/esptool):
@@ -109,8 +124,8 @@ You only do this once over a cable. Later updates happen over the air.
    ```
 
    Use your own serial port (`COM3` on Windows, `/dev/ttyUSB0` on Linux,
-   `/dev/cu.usbserial-*` on macOS) and the file you downloaded. If esptool cannot connect,
-   hold **BOOT**, press **RST**, and release **BOOT**.
+   `/dev/cu.usbserial-*` or `/dev/cu.usbmodem*` on macOS) and the file you downloaded.
+   If esptool cannot connect, hold **BOOT**, press **RST**, and release **BOOT**.
 
 ### 2. Put it on your WiFi
 
@@ -122,7 +137,8 @@ You only do this once over a cable. Later updates happen over the air.
 3. Create the admin password (at least 8 characters). You'll use it to log in.
 4. Pick your network and enter its password. Once the bridge joins it, the setup network
    closes and your phone goes back to its usual network.
-5. From your home network, open **`https://svs-bridge.local`** and log in. Your browser warns
+5. From your home network, open **`https://svs-bridge.local`**
+   (**`https://svs-bridge-mini.local`** for the SuperMini) and log in. Your browser warns
    about the bridge's self-signed certificate once: accept it (see [Security](#security)).
 
 If the bridge cannot reach your network for 15 s (wrong password, router off, new house), the
@@ -133,8 +149,8 @@ admin password.
 
 ### 3. Connect the SVS
 
-Plug the SVS into the board's `USB` port. The badge in the top right of the web UI turns green
-and shows the input on screen.
+Connect the SVS using the [USB host wiring for your board](#hardware-setup). The badge in
+the top right of the web UI turns green and shows the input on screen.
 
 ## Using it
 
@@ -272,7 +288,7 @@ that port in the utility. Use the web UI, not the utility, for SVS firmware upda
 ![The Bridge tab: version, WiFi, certificate, firmware updates and serial clients](docs/images/bridge-tab.png)
 
 - **Bridge firmware**: pick a release and press **Download and install**, or use **Install
-  from a file…** with an `svs_bridge.bin`. The image is checked (ESP32-S3, project
+  from a file…** with the OTA image for your board. The image is checked (ESP32-S3, flash size, project
   `svs_bridge`, checksum) before the bridge switches to it. A new version is kept only once it
   reconnects to WiFi (within 5 minutes). If it crashes or never connects, the bridge goes back
   to the previous one, so a bad update can't leave a remote bridge unreachable.
@@ -283,7 +299,7 @@ that port in the utility. Use the web UI, not the utility, for SVS firmware upda
 ## Security
 
 - **HTTPS everywhere.** On first boot, the bridge generates its own ECDSA P-256 key and a
-  self-signed certificate for `svs-bridge.local`. The key never leaves the device and survives
+  self-signed certificate for its configured hostname. The key never leaves the device and survives
   updates. Its SHA-256 fingerprint is shown in the web UI and printed on the serial console at
   boot. Plain HTTP (port 80) only serves the setup portal while the setup network is up;
   otherwise it redirects to HTTPS.
@@ -329,22 +345,23 @@ This needs [ESP-IDF](https://docs.espressif.com/projects/esp-idf/) v6.x (develop
 In a shell with ESP-IDF activated:
 
 ```bash
-scripts/build.sh esp32
+scripts/build.sh esp32              # ESP32-S3 N16R8
+scripts/build.sh esp32s3_supermini   # ESP32-S3FH4R2 (4 MB flash, 2 MB quad PSRAM)
 ```
 
 ```bash
 idf.py -C src/platform/esp32 -B build/esp32 -p COM3 flash monitor
 ```
 
-The build goes to `build/esp32`, including `svs_bridge-factory.bin` to flash a new board at
-`0x0`. Its `sdkconfig` is generated from `sdkconfig.defaults` once and then kept, so after
-changing the defaults, delete `build/esp32/sdkconfig` (the build tells you where it matters).
+The output is in `build/esp32` for N16R8 or `build/esp32s3_supermini` for SuperMini.
+Flash that target's `svs_bridge-factory.bin` at `0x0`. Each build directory keeps its own
+`sdkconfig`. Delete it to regenerate settings after changing the defaults.
 Options live under `idf.py -C src/platform/esp32 -B build/esp32 menuconfig` → **SVS Bridge**:
 
 | Menu | Options |
 |---|---|
 | SVS serial link | Baud rate, DTR on open, line ending, hex dump of received data |
-| Network | Hostname (default `svs-bridge`), setup network password, WiFi power save |
+| Network | Hostname (default `svs-bridge` or `svs-bridge-mini`), setup network password, WiFi power save |
 | Firmware updates | How long a new firmware has to reconnect before it is rolled back (default 300 s) |
 | Factory reset button | GPIO (default 0, the BOOT button) and hold time (default 10 s) |
 
@@ -399,10 +416,12 @@ released. Versions come from GitVersion (`GitVersion.yml`) and
   newer build always has a newer version. Not published: the images are attached to the run.
 - **Pull requests**: built as `X.Y.Z-pr.N`, the same.
 
-Release images are named `svs-bridge-<version>-esp32s3_n16r8-<file>`: `svs_bridge.bin` is the
-OTA image, `svs_bridge-factory.bin` flashes a new board at `0x0`, and the bootloader, partition
-table and OTA data are included for flashing in parts. Each release also carries a plain
-`svs_bridge.bin`, which is the name bridges on 0.1.x look for when updating from GitHub.
+Release images are named `svs-bridge-<version>-<board>-<file>`. Flash the corresponding
+`svs_bridge-factory.bin` at `0x0` for a new board. For OTA, use the N16R8
+`svs_bridge.bin` or the SuperMini `svs_bridge_supermini.bin`. The SuperMini OTA filename
+keeps older N16R8 firmware from selecting it. The unprefixed `svs_bridge.bin` remains
+the N16R8 image for bridges on 0.1.x. The release also includes bootloader, partition
+table and OTA data files for each board.
 
 ## Technical notes
 
@@ -465,8 +484,9 @@ Cruller answers bridges other than the one it is paired with with `409`.
 <details>
 <summary><b>Flash layout</b></summary>
 
-16 MB flash: two 6 MB OTA app slots, NVS for the settings, and a spare storage partition (see
-[`partitions.csv`](src/platform/esp32/partitions.csv)).
+N16R8 uses two 6 MiB OTA app slots, NVS and a spare storage partition
+([`partitions.csv`](src/platform/esp32/partitions.csv)). SuperMini uses two 1984 KiB OTA app
+slots and NVS ([`partitions.supermini.csv`](src/platform/esp32/partitions.supermini.csv)).
 
 </details>
 

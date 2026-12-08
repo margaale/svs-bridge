@@ -53,8 +53,18 @@ jobs:
   esp32:
     needs: version
     runs-on: ubuntu-24.04
+    strategy:
+      matrix:
+        include:
+          - board: esp32s3_n16r8
+            target: esp32
+            ota: svs_bridge.bin
+          - board: esp32s3_supermini
+            target: esp32s3_supermini
+            # Older firmware accepts any release asset ending in -svs_bridge.bin.
+            ota: svs_bridge_supermini.bin
     env:
-      BOARD: esp32s3_n16r8
+      BOARD: ${{ matrix.board }}
     steps:
       - uses: actions/checkout@v7
 
@@ -64,8 +74,8 @@ jobs:
         uses: actions/cache@v6
         with:
           path: .ccache
-          key: ccache-esp32s3-${{ env.ESP_IDF_VERSION }}-${{ github.sha }}
-          restore-keys: ccache-esp32s3-${{ env.ESP_IDF_VERSION }}-
+          key: ccache-${{ matrix.board }}-${{ env.ESP_IDF_VERSION }}-${{ github.sha }}
+          restore-keys: ccache-${{ matrix.board }}-${{ env.ESP_IDF_VERSION }}-
 
       - name: Build
         uses: espressif/esp-idf-ci-action@v1
@@ -75,23 +85,27 @@ jobs:
           extra_docker_args: >-
             -e CCACHE_DIR=/app/${{ github.repository }}/.ccache -e IDF_CCACHE_ENABLE=1
             -e SVS_BRIDGE_VERSION=${{ needs.version.outputs.version }}
-          command: bash scripts/build.sh esp32 && ccache -s
+          command: bash scripts/build.sh ${{ matrix.target }} && ccache -s
 
       # Named as released: svs-bridge-<version>-<board>-<file>.
       - name: Name the images
         env:
           VERSION: ${{ needs.version.outputs.version }}
+          TARGET: ${{ matrix.target }}
+          OTA_ASSET: ${{ matrix.ota }}
         run: |
           mkdir dist
-          for f in build/esp32/svs_bridge.bin build/esp32/svs_bridge-factory.bin build/esp32/bootloader/bootloader.bin \
-                   build/esp32/partition_table/partition-table.bin build/esp32/ota_data_initial.bin; do
-            cp "$f" "dist/svs-bridge-${VERSION}-${BOARD}-$(basename "$f")"
+          prefix="dist/svs-bridge-${VERSION}-${BOARD}"
+          cp "build/$TARGET/svs_bridge.bin" "$prefix-$OTA_ASSET"
+          for f in svs_bridge-factory.bin bootloader/bootloader.bin \
+                   partition_table/partition-table.bin ota_data_initial.bin; do
+            cp "build/$TARGET/$f" "$prefix-${f##*/}"
           done
           ls -l dist
 
       - uses: actions/upload-artifact@v7
         with:
-          path: dist/svs-bridge-${{ needs.version.outputs.version }}-${{ env.BOARD }}-svs_bridge.bin
+          path: dist/svs-bridge-${{ needs.version.outputs.version }}-${{ env.BOARD }}-${{ matrix.ota }}
           archive: false # the image itself, not a zip: the artifact takes the file's name
           if-no-files-found: error
       - uses: actions/upload-artifact@v7
@@ -132,7 +146,7 @@ jobs:
       # Bridges on 0.1.x look for an asset named exactly svs_bridge.bin to update from GitHub: keep
       # one on each release so they can reach this version.
       - run: |
-          cp release/svs-bridge-*-svs_bridge.bin release/svs_bridge.bin
+          cp release/svs-bridge-*-esp32s3_n16r8-svs_bridge.bin release/svs_bridge.bin
           ls -l release
       - uses: softprops/action-gh-release@v3
         with:

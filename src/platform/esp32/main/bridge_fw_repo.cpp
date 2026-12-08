@@ -5,6 +5,7 @@
 #include <algorithm>
 #include <memory>
 
+#include "sdkconfig.h"
 #include "esp_crt_bundle.h"
 #include "esp_http_client.h"
 #include "esp_log.h"
@@ -18,10 +19,6 @@ static const char *TAG = "bridge_fw_repo";
 // The bridge's own repository. Public releases are read anonymously.
 static const char *LIST_URL =
     "https://api.github.com/repos/margaale/svs-bridge/releases?per_page=30";  // alphas add up
-// The OTA image: "svs-bridge-<version>-<board>-svs_bridge.bin" (CI names it so), or plain
-// "svs_bridge.bin" as on earlier releases.
-static const char *ASSET_NAME = "svs_bridge.bin";
-
 // GitHub allows 60 unauthenticated calls per hour, so a listing is reused briefly.
 static const int64_t CACHE_US = 60LL * 1000 * 1000;
 static std::vector<Release> s_releases;
@@ -29,9 +26,11 @@ static int64_t s_listed_at = 0;
 
 static bool is_image(const std::string &name)
 {
-    const std::string plain(ASSET_NAME), suffix = std::string("-") + ASSET_NAME;
-    return name == plain ||
-           (name.size() > suffix.size() && name.compare(name.size() - suffix.size(), suffix.size(), suffix) == 0);
+#if CONFIG_ESPTOOLPY_FLASHSIZE_4MB
+    return name.ends_with("-esp32s3_supermini-svs_bridge_supermini.bin");
+#else
+    return name == "svs_bridge.bin" || name.ends_with("-esp32s3_n16r8-svs_bridge.bin");
+#endif
 }
 
 // Feeds an HTTP answer to ArduinoJson as it arrives. The release list runs to
